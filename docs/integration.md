@@ -35,7 +35,9 @@ the reasons.
    and a test for key parity ("Painter Languages").
 4. Painter's own widgets are found by class name or by an object name checked
    with `tools/painter_translations.py`, never by visible text ("Finding
-   Painter's Widgets").
+   Painter's Widgets"). Nothing is listed with `findChildren` through the
+   main window or another long-lived wrapper: by name, or through
+   `children()` ("Painter's Widgets And Painter's Exit").
 5. A deferred call runs from a timer its object owns, never from
    `QTimer.singleShot`, and a menu or dialog is deleted after `exec()`
    ("Deferred Calls, Menus And Dialogs").
@@ -209,6 +211,39 @@ main.findChildren(QtWidgets.QDockWidget, SHELF_DOCKS, QtCore.Qt.FindChildOption.
 
 Never list a kind of widget under Painter's window to pick from the list.
 
+The same holds for any wrapper that lives long: the main window's, a dock
+found through it, `QApplication`'s. What a search through it returns stays
+its child until it goes, and if the widget is deleted meanwhile the child is
+dead. Besides other plugins' docks, Painter and Qt delete and remake widgets
+as they work: the tab bars of tab groups, a sub-shelf the user closes, the
+Assets path bar, the Tool dock's page. Color Wheel crashed Painter's exit
+this way (2026-11-25, with UI Font or PT-to-PS Bridge loaded): to size its
+docked panel it listed every dock and every tab bar of the window, and on
+each P pick every widget of the window. The crash came and went with the
+saved layout (only a docked panel ran the listing), and it showed in View
+Switch, the last plugin to let the window go: where it crashes is not where
+it comes from.
+
+- To list what Painter's window holds (the docks of a column, its tab bars),
+  use `children()` and filter. PySide returns its results without making
+  them children of anything (checked with `shiboken6.dump`):
+
+  ```python
+  docks = [c for c in main.children() if isinstance(c, QtWidgets.QDockWidget)]
+  ```
+
+- Call `findChild` or `findChildren` on a long-lived wrapper only by name,
+  and only for Painter's own widgets that live as long as the window.
+- To search inside something Painter rebuilds, start from a wrapper that
+  goes with the call: a dock taken from `main.children()` and held in a
+  local, or what `widget()` or `currentWidget()` returns. Searching from
+  there by name costs about the same as searching from a kept wrapper, since
+  Qt walks the tree and Python wraps only what matches: Brush Memory's
+  Assets lists 0.9 to 1.7 ms and the Assets category buttons 0.5 to 0.7 ms
+  from cold (Painter 12.2.0, 2026-11-25). A search by type wraps every
+  object it passes, each time when nothing keeps them: 5 to 7 ms for three
+  shelf docks.
+
 How to check: `python tools/painter_close_check.py`, before releasing a
 change that looks up, keeps or connects to something of Painter's, or that
 changes how a plugin closes. It starts a temporary Painter, closes the
@@ -225,7 +260,21 @@ for finding which plugin is at fault. The crash from a search that returned
 another plugin's dock needed two plugins: the check of Brush Memory alone
 passed, and the change went out to the user's Painter. When the check gives
 no result within its time, the temporary Painter has crashed or hangs; the
-Windows event log (Application, event 1000) names the module.
+Windows event log (Application, event 1000) names the module, when there is
+an entry. A crash where the main window's wrapper goes leaves neither an
+event nor a Crashpad report. Then a startup module in `python/startup` that
+acts only when the check's `RIZUM_CLOSE_CHECK_OUT` is set, and calls
+`faulthandler.enable(file=...)`, gives the Python line: on 2026-11-25 it
+named View Switch's `self._main = None`, the last release of the window.
+
+The check closes the plugins and does not quit Painter. For a real exit,
+start a temporary Painter with `--enable-remote-scripting`, quit it with a
+remote `sp.project.close()` and then
+`QTimer.singleShot(500, QCoreApplication.quit)`, and read the exit code from
+a process handle opened while it runs (0, or -1073741819 for an access
+violation). `sp.application.close()` from inside a remote call crashes the
+exit by itself, and so does a wrapper of Painter's left in the remote
+namespace: run probe code inside a function.
 
 For digging further inside Painter: `shiboken6.getAllValidWrappers()` lists
 what is wrapped, `shiboken6.dump()` shows a wrapper's parent and children
