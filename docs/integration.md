@@ -236,7 +236,14 @@ it comes from.
   and only for Painter's own widgets that live as long as the window.
 - To search inside something Painter rebuilds, start from a wrapper that
   goes with the call: a dock taken from `main.children()` and held in a
-  local, or what `widget()` or `currentWidget()` returns. Searching from
+  local, or what `widget()` or `currentWidget()` returns. Use what the
+  search finds while that wrapper is still held: when it goes, everything
+  found through it turns invalid ("Finding Painter's Widgets"). Brush Memory
+  0.1.5 returned its Assets lists after their docks had gone and failed to
+  start with "Internal C++ object already deleted" (2026-11-27); a generator
+  that holds the docks while it hands the lists out fixed it. The close and
+  performance checks did not see it: the error came from a timer after the
+  shelves were built, and only Painter's log showed it. Searching from
   there by name costs about the same as searching from a kept wrapper, since
   Qt walks the tree and Python wraps only what matches: Brush Memory's
   Assets lists 0.9 to 1.7 ms and the Assets category buttons 0.5 to 0.7 ms
