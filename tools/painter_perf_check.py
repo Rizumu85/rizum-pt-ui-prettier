@@ -3,6 +3,7 @@
     python tools/painter_perf_check.py                       a plane, every plugin
     python tools/painter_perf_check.py --project FILE.spp    a copy of a real project
     python tools/painter_perf_check.py --only a,b            only these plugin folders start
+    python tools/painter_perf_check.py --also a,b            and these, switched off here
     python tools/painter_perf_check.py --only ""             no plugin: Painter alone, to compare
     python tools/painter_perf_check.py --seconds 10          per scenario (default 8)
     python tools/painter_perf_check.py --census              count Painter's events instead
@@ -69,6 +70,7 @@ import traceback
 
 OUT_VARIABLE = "RIZUM_PERF_CHECK_OUT"
 ONLY_VARIABLE = "RIZUM_PERF_CHECK_ONLY"
+ALSO_VARIABLE = "RIZUM_PERF_CHECK_ALSO"
 PLUGINS_VARIABLE = "RIZUM_PERF_CHECK_PLUGINS"
 PROJECT_VARIABLE = "RIZUM_PERF_CHECK_PROJECT"
 SECONDS_VARIABLE = "RIZUM_PERF_CHECK_SECONDS"
@@ -136,7 +138,7 @@ def _limit_plugins():
         return
     import substance_painter_plugins
 
-    wanted = {name for name in only.split(",") if name}
+    wanted = {name for name in (only + "," + os.environ.get(ALSO_VARIABLE, "")).split(",") if name}
     folder = os.path.normcase(os.path.abspath(os.environ[PLUGINS_VARIABLE]))
     start = substance_painter_plugins.start_plugin
 
@@ -274,10 +276,21 @@ def _make_census():
     return Census()
 
 
+def _start_also():
+    """Start the plugins Painter leaves off on this machine, for this run only."""
+    import importlib
+
+    import substance_painter_plugins
+
+    for name in filter(None, os.environ.get(ALSO_VARIABLE, "").split(",")):
+        substance_painter_plugins.start_plugin(importlib.import_module(name))
+
+
 def _open_project():
     import substance_painter as sp
     from PySide6 import QtCore
 
+    _start_also()
     project = os.environ.get(PROJECT_VARIABLE)
     if project:
         sp.project.open(project)
@@ -646,6 +659,7 @@ def main(arguments=None):
     parser.add_argument("--painter", help="path of Adobe Substance 3D Painter.exe")
     parser.add_argument("--project", help="a .spp to measure on; it is opened from a copy")
     parser.add_argument("--only", help="comma separated plugin folders to start; the others stay off")
+    parser.add_argument("--also", help="comma separated plugin folders to start although Painter has them off")
     parser.add_argument("--seconds", type=float, default=8.0, help="how long each scenario plays")
     parser.add_argument("--timeout", type=int, default=1500, help="seconds to wait for the temporary Painter")
     parser.add_argument("--census", action="store_true", help="count Painter's events instead of timing the plugins")
@@ -674,6 +688,8 @@ def main(arguments=None):
     environment[SECONDS_VARIABLE] = str(options.seconds)
     if options.only is not None:
         environment[ONLY_VARIABLE] = options.only
+    if options.also:
+        environment[ALSO_VARIABLE] = options.also
     if options.census:
         environment[CENSUS_VARIABLE] = "1"
     if options.scenarios:

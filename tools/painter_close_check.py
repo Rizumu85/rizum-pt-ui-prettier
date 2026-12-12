@@ -100,7 +100,7 @@ def _limit_plugins():
         return
     import substance_painter_plugins
 
-    wanted = {name for name in only.split(",") if name}
+    wanted = {name for name in (only + "," + os.environ.get(ALSO_VARIABLE, "")).split(",") if name}
     folder = os.path.normcase(os.path.abspath(os.environ[PLUGINS_VARIABLE]))
     start = substance_painter_plugins.start_plugin
 
