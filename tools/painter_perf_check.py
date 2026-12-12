@@ -701,7 +701,11 @@ def main(arguments=None):
     finally:
         if process is not None and process.poll() is None:
             process.terminate()
-            process.wait(30)
+            try:
+                process.wait(30)
+            except subprocess.TimeoutExpired:
+                # Still going: counted as another Painter below, so nothing is put back.
+                pass
         # The file can still be held for a moment after Painter is ended;
         # left behind, it stops every later check.
         for attempt in range(10):

@@ -2,6 +2,7 @@
 
     python tools/painter_close_check.py                  every plugin in python/plugins
     python tools/painter_close_check.py --only a,b       only these plugin folders
+    python tools/painter_close_check.py --also a,b       and these, switched off here
     python tools/painter_close_check.py --painter EXE    when Painter is not found
 
 Run it from PowerShell or a normal terminal, before releasing a change that
@@ -46,6 +47,7 @@ import traceback
 
 OUT_VARIABLE = "RIZUM_CLOSE_CHECK_OUT"
 ONLY_VARIABLE = "RIZUM_CLOSE_CHECK_ONLY"
+ALSO_VARIABLE = "RIZUM_CLOSE_CHECK_ALSO"
 PLUGINS_VARIABLE = "RIZUM_CLOSE_CHECK_PLUGINS"
 STARTUP_NAME = "_rizum_close_check.py"
 RESULT_NAME = "result.json"
@@ -125,10 +127,21 @@ def close_plugin():
     pass
 
 
+def _start_also():
+    """Start the plugins Painter leaves off on this machine, for this run only."""
+    import importlib
+
+    import substance_painter_plugins
+
+    for name in filter(None, os.environ.get(ALSO_VARIABLE, "").split(",")):
+        substance_painter_plugins.start_plugin(importlib.import_module(name))
+
+
 def _open_project():
     import substance_painter as sp
     from PySide6 import QtCore
 
+    _start_also()
     sp.project.create(mesh_file_path=os.path.join(os.environ[OUT_VARIABLE], "plane.obj"))
     polls = {"left": PROJECT_POLLS}
     timer = QtCore.QTimer()
@@ -311,6 +324,7 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(description="Check that closed Painter plugins hold nothing of Painter's.")
     parser.add_argument("--painter", help="path of Adobe Substance 3D Painter.exe")
     parser.add_argument("--only", help="comma separated plugin folders to start; the others stay off")
+    parser.add_argument("--also", help="comma separated plugin folders to start although Painter has them off")
     parser.add_argument("--timeout", type=int, default=300, help="seconds to wait for the temporary Painter")
     options = parser.parse_args(arguments)
 
@@ -337,6 +351,8 @@ def main(arguments=None):
     environment[PLUGINS_VARIABLE] = str(plugins)
     if options.only is not None:
         environment[ONLY_VARIABLE] = options.only
+    if options.also:
+        environment[ALSO_VARIABLE] = options.also
     shutil.copy2(__file__, startup)
     process = None
     try:
@@ -351,7 +367,12 @@ def main(arguments=None):
         try:
             if process is not None and process.poll() is None:
                 process.terminate()
-                process.wait(30)
+                try:
+                    process.wait(30)
+                except subprocess.TimeoutExpired:
+                    # Painter can take longer to go; the settings are then
+                    # left alone below, and the result is still reported.
+                    pass
         finally:
             startup.unlink(missing_ok=True)
     if other_painter or _painter_processes():
