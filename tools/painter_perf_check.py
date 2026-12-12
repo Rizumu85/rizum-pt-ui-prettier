@@ -702,7 +702,7 @@ def main(arguments=None):
         if process is not None and process.poll() is None:
             process.terminate()
             try:
-                process.wait(30)
+                process.wait(120)
             except subprocess.TimeoutExpired:
                 # Still going: counted as another Painter below, so nothing is put back.
                 pass
