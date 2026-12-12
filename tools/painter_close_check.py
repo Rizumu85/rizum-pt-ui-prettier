@@ -34,7 +34,7 @@ does when it exits, runs a collection and reports what is left:
 The temporary Painter is then ended as a process, never closed: closing it
 would write its window layout over the user's. The startup copy is removed.
 The plugins' registry settings are compared before and after and put back if
-the run changed them.
+the run changed them and no other Painter was running.
 """
 
 from __future__ import annotations
@@ -235,6 +235,7 @@ def _write_result(result):
 # -- on the user's side --------------------------------------------------------
 PLANE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n"
 PAINTER_APP_PATH = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Adobe Substance 3D Painter.exe"
+PAINTER_PROCESS = "Adobe Substance 3D Painter.exe"
 SETTINGS_PREFIX = "Rizum"
 
 
@@ -250,6 +251,15 @@ def _find_painter():
         if os.path.isfile(path):
             return path
     return None
+
+
+def _painter_processes():
+    import subprocess
+
+    listed = subprocess.run(
+        ["tasklist", "/FI", f"IMAGENAME eq {PAINTER_PROCESS}", "/FO", "CSV", "/NH"], capture_output=True, text=True, check=True
+    ).stdout
+    return {int(line.split('","')[1]) for line in listed.splitlines() if line.startswith('"') and '","' in line}
 
 
 def _settings_keys():
@@ -320,6 +330,7 @@ def main(arguments=None):
     if log.is_file():
         # Painter keeps one older log; a running Painter's would be lost to this run.
         shutil.copy2(log, folder / "painter_log_before.txt")
+    other_painter = bool(_painter_processes())
     before = _export_settings(str(folder), "before")
     environment = dict(os.environ)
     environment[OUT_VARIABLE] = str(folder)
@@ -334,14 +345,21 @@ def main(arguments=None):
         result_path = folder / RESULT_NAME
         while time.monotonic() < deadline and not result_path.exists() and process.poll() is None:
             time.sleep(2)
+            other_painter = other_painter or bool(_painter_processes() - {process.pid})
         time.sleep(1)
     finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-        startup.unlink(missing_ok=True)
-    restored = _restore_settings(before, _export_settings(str(folder), "after"))
-    if restored:
-        print(f"The run changed the settings of {', '.join(restored)}; they were put back.")
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                process.wait(30)
+        finally:
+            startup.unlink(missing_ok=True)
+    if other_painter or _painter_processes():
+        print("Another Painter ran during the check: the plugins' settings were left as they are.")
+    else:
+        restored = _restore_settings(before, _export_settings(str(folder), "after"))
+        if restored:
+            print(f"The run changed the settings of {', '.join(restored)}; they were put back.")
     if not result_path.exists():
         print(f"The temporary Painter gave no result within {options.timeout} s (files kept in {folder}).")
         return 2

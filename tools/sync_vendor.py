@@ -130,25 +130,25 @@ def load_previous_manifest(target: Path) -> dict:
     manifest_path = target / MANIFEST_NAME
     if not manifest_path.exists():
         return {}
-    try:
-        return json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    previous = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(previous, dict) or not isinstance(previous.get("files", []), list):
+        raise ValueError(f"Invalid vendor manifest: {manifest_path}")
+    return previous
 
 
-def stale_files(target: Path, next_relatives: set[str]) -> list[Path]:
-    previous = load_previous_manifest(target)
+def stale_files(target: Path, previous: dict, next_relatives: set[Path]) -> list[Path]:
     stale: list[Path] = []
-    for relative in previous.get("files", []):
+    for name in previous.get("files", []):
+        relative = Path(name)
         if relative in next_relatives:
             continue
         candidate = ensure_inside_target(target, target / relative)
-        if candidate.exists() and candidate.is_file():
+        if candidate.is_file():
             stale.append(candidate)
     return stale
 
 
-def write_manifest(target: Path, files: list[VendorFile]) -> None:
+def write_manifest(target: Path, relatives: list[Path], pinned) -> None:
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         # Name only: an absolute path would publish the local folder layout.
@@ -158,9 +158,8 @@ def write_manifest(target: Path, files: list[VendorFile]) -> None:
             "status", "--short", "--", *MANAGED_ROOTS
         ),
         "managed_roots": list(MANAGED_ROOTS),
-        "files": [file.relative.as_posix() for file in files],
+        "files": [relative.as_posix() for relative in relatives],
     }
-    pinned = load_previous_manifest(target).get("pinned")
     if pinned:
         # A sync by name does not lift the pin; only editing the manifest does.
         manifest["pinned"] = pinned
@@ -175,7 +174,9 @@ def sync_target(target: Path, files: list[VendorFile], apply: bool, delete_stale
     if not target.exists() or not target.is_dir():
         raise RuntimeError(f"Target plugin folder does not exist: {target}")
 
-    next_relatives = {file.relative.as_posix() for file in files}
+    previous = load_previous_manifest(target)
+    relatives = [file.relative for file in files]
+    stale = stale_files(target, previous, set(relatives))
     copied = updated = unchanged = 0
 
     print(f"\nTarget: {target}")
@@ -197,14 +198,15 @@ def sync_target(target: Path, files: list[VendorFile], apply: bool, delete_stale
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(file.source, destination)
 
-    stale = stale_files(target, next_relatives)
     for path in stale:
         print(f"  stale  {path.relative_to(target).as_posix()}")
         if apply and delete_stale:
             path.unlink()
+        else:
+            relatives.append(path.relative_to(target))
 
     if apply:
-        write_manifest(target, files)
+        write_manifest(target, relatives, previous.get("pinned"))
         action = "synced"
     else:
         action = "dry-run"

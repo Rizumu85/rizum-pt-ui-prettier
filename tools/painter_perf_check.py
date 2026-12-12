@@ -553,21 +553,11 @@ def _write_result(result):
 
 # -- on the user's side --------------------------------------------------------
 PLANE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\n"
-PAINTER_PROCESS = "Adobe Substance 3D Painter.exe"
 RECENT_PROJECTS_KEY = r"HKCU\Software\Adobe\Adobe Substance 3D Painter\project_management"
 # Where the plugins keep files of their own, under %LOCALAPPDATA%/Rizum. A
 # plugin that starts keeping files there adds its folder; other programs
 # share that root and must not be put back.
 PLUGIN_DATA_FOLDERS = ("BrushMemory", "TimeTracker", "Updater")
-
-
-def _painter_processes():
-    import subprocess
-
-    listed = subprocess.run(
-        ["tasklist", "/FI", f"IMAGENAME eq {PAINTER_PROCESS}", "/FO", "CSV", "/NH"], capture_output=True, text=True
-    ).stdout
-    return {int(line.split('","')[1]) for line in listed.splitlines() if line.startswith('"') and '","' in line}
 
 
 def _snapshot(folder):
@@ -693,12 +683,11 @@ def main(arguments=None):
         shutil.copy2(options.project, copy)
         environment[PROJECT_VARIABLE] = str(copy)
     data = Path(os.environ.get("LOCALAPPDATA", "")) / "Rizum"
+    other_painter = bool(close_check._painter_processes())
     files_before = _snapshot(data)
     settings_before = close_check._export_settings(str(folder), "before")
     recent = folder / "recent_projects.reg"
     subprocess.run(["reg", "export", RECENT_PROJECTS_KEY, str(recent), "/y"], capture_output=True)
-    others_before = _painter_processes()
-    other_painter = bool(others_before)
     shutil.copy2(__file__, startup)
     process = None
     result_path = folder / RESULT_NAME
@@ -707,7 +696,7 @@ def main(arguments=None):
         deadline = time.monotonic() + options.timeout
         while time.monotonic() < deadline and not result_path.exists() and process.poll() is None:
             time.sleep(3)
-            other_painter = other_painter or bool(_painter_processes() - {process.pid})
+            other_painter = other_painter or bool(close_check._painter_processes() - {process.pid})
         time.sleep(1)
     finally:
         if process is not None and process.poll() is None:
@@ -723,11 +712,12 @@ def main(arguments=None):
                 if attempt == 9:
                     raise
                 time.sleep(1)
-    if recent.is_file():
-        subprocess.run(["reg", "import", str(recent)], capture_output=True)
+    other_painter = other_painter or bool(close_check._painter_processes())
     if other_painter:
         print("Another Painter ran during the check: the plugins' settings and data were left as they are.")
     else:
+        if recent.is_file():
+            subprocess.run(["reg", "import", str(recent)], capture_output=True)
         restored = close_check._restore_settings(settings_before, close_check._export_settings(str(folder), "after"))
         restored += _put_back(files_before, data)
         if restored:
