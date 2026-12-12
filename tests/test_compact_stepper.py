@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from rizum_ui.components import make_compact_stepper
+from rizum_ui.components import make_compact_stepper, make_spin_input
 
 
 class CompactStepperTests(unittest.TestCase):
@@ -225,6 +225,48 @@ class CompactStepperTests(unittest.TestCase):
         self.assertEqual(stepper.width(), 150)
         self.assertEqual(stepper.value(), 8)
         self.assertIsInstance(stepper.value(), int)
+
+    def test_changed_range_applies_to_typed_values(self):
+        for decimals, text in ((0, "555"), (1, "-2.5")):
+            with self.subTest(text=text):
+                stepper = make_compact_stepper(5, 0, 10, decimals=decimals)
+                self.addCleanup(stepper.deleteLater)
+                stepper.setRange(-10, 1000)
+                stepper.show()
+                stepper._start_edit()
+                QtTest.QTest.keyClicks(stepper._editor, text)
+                QtTest.QTest.keyClick(stepper._editor, QtCore.Qt.Key.Key_Return)
+                self.assertEqual(stepper.value(), float(text))
+
+    def test_incomplete_edit_releases_the_application_filter_on_tab_or_hide(self):
+        for leave in ("tab", "hide"):
+            with self.subTest(leave=leave):
+                stepper = make_compact_stepper(50)
+                self.addCleanup(stepper.deleteLater)
+                stepper.show()
+                self.app.processEvents()
+                stepper._start_edit()
+                stepper._editor.clear()
+                if leave == "tab":
+                    QtTest.QTest.keyClick(stepper._editor, QtCore.Qt.Key.Key_Tab)
+                else:
+                    stepper.hide()
+                self.assertFalse(stepper._outside_click_filter_installed)
+                self.assertFalse(stepper._cursor_timer.isActive())
+                self.assertEqual(stepper.value(), 50)
+
+    def test_horizontal_wheel_does_not_decrement_a_number(self):
+        for field in (make_compact_stepper(), make_spin_input()):
+            self.addCleanup(field.deleteLater)
+            before = field.value()
+            event = QtGui.QWheelEvent(
+                QtCore.QPointF(), QtCore.QPointF(), QtCore.QPoint(), QtCore.QPoint(120, 0),
+                QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier,
+                QtCore.Qt.ScrollPhase.ScrollUpdate, False,
+            )
+            self.app.sendEvent(field, event)
+            self.assertEqual(field.value(), before)
+            self.assertFalse(event.isAccepted())
 
     def test_default_hover_matches_pt_bridge_dark_theme(self):
         shared_default = make_compact_stepper(8)

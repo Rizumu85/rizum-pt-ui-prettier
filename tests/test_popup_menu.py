@@ -5,7 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from rizum_ui import make_combo_input, make_popup_menu, popup_menu_stylesheet
 
@@ -88,12 +88,38 @@ class PopupMenuScaleTests(unittest.TestCase):
         self.addCleanup(combo.deleteLater)
         combo.resize(120, 30)
         combo.show()
-        from PySide6 import QtCore, QtTest
 
         QtTest.QTest.mouseClick(combo, QtCore.Qt.MouseButton.LeftButton)
         self.assertIsNotNone(combo._menu)
         self.assertIn("font-size: 18px;", combo._menu.styleSheet())
         combo._menu.close()
+        self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.assertEqual(combo.findChildren(QtWidgets.QMenu), [])
+
+    def test_destroying_combo_cancels_pending_popup_and_fit(self):
+        import gc
+        import weakref
+
+        combo = make_combo_input(["One", "Two"])
+        combo.show()
+        QtTest.QTest.mouseClick(combo, QtCore.Qt.MouseButton.LeftButton)
+        reference = weakref.ref(combo)
+        combo.deleteLater()
+        self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        del combo
+        gc.collect()
+        self.assertIsNone(reference())
+
+    def test_menu_selection_survives_popup_cleanup(self):
+        combo = make_combo_input([("One", 1), ("Two", 2)])
+        self.addCleanup(combo.deleteLater)
+        combo.show()
+        QtTest.QTest.mouseClick(combo, QtCore.Qt.MouseButton.LeftButton)
+        menu = combo._menu
+        menu.setActiveAction(menu.actions()[1])
+        QtTest.QTest.keyClick(menu, QtCore.Qt.Key.Key_Return)
+        self.assertEqual(combo.currentData(), 2)
+        self.assertIsNone(combo._menu)
 
 
 if __name__ == "__main__":

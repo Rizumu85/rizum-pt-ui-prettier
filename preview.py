@@ -1036,11 +1036,14 @@ QLabel#RizumSvgLabel:hover {{
 
     internal_scrollbar.rangeChanged.connect(sync_scrollbar_range)
 
+    resize_timer = QtCore.QTimer(tree_scroll)
+    resize_timer.setSingleShot(True)
+    resize_timer.timeout.connect(sync_tree_content_height)
     old_tree_scroll_resize = tree_scroll.resizeEvent
 
     def tree_scroll_resize(event):
         old_tree_scroll_resize(event)
-        QtCore.QTimer.singleShot(0, sync_tree_content_height)
+        resize_timer.start()
 
     tree_scroll.resizeEvent = tree_scroll_resize
 
@@ -1673,16 +1676,17 @@ QPlainTextEdit#RizumLabOutput QAbstractScrollArea::corner {
     loop_button = ActionButton.create("Loop", "dialog-secondary")
     set_compact_footer_button_width(loop_button, 58)
 
+    exporting = QtCore.QTimer(progress)
+    exporting.setSingleShot(True)
+    exporting.timeout.connect(lambda: progress.setProgress(75, "Exporting...", "Processing assets..."))
+    complete = QtCore.QTimer(progress)
+    complete.setSingleShot(True)
+    complete.timeout.connect(lambda: progress.setProgress(100, "Complete", "Task completed successfully."))
+
     def play_progress_loop():
         progress.setProgress(10, "Preparing...", "Processing assets...")
-        QtCore.QTimer.singleShot(
-            520,
-            lambda: progress.setProgress(75, "Exporting...", "Processing assets..."),
-        )
-        QtCore.QTimer.singleShot(
-            1040,
-            lambda: progress.setProgress(100, "Complete", "Task completed successfully."),
-        )
+        exporting.start(520)
+        complete.start(1040)
 
     loop_button.clicked.connect(play_progress_loop)
     progress_controls.addWidget(loop_button)
@@ -1743,6 +1747,7 @@ def build_settings_preview(QtWidgets):
         def setCompactHeight(self, height):
             if self._animation is not None:
                 self._animation.stop()
+                self._animation.deleteLater()
                 self._animation = None
             self._compact_height = max(self.MIN_HEIGHT, int(round(height)))
             scale = self._compact_height / float(self.BASE_HEIGHT)
@@ -1776,6 +1781,7 @@ def build_settings_preview(QtWidgets):
             self._on = enabled
             if self._animation is not None:
                 self._animation.stop()
+                self._animation.deleteLater()
             animation = QtCore.QPropertyAnimation(self, b"offset", self)
             animation.setDuration(180)
             animation.setStartValue(self._offset)
@@ -1888,6 +1894,8 @@ def build_settings_preview(QtWidgets):
             )
             if self._animation is not None:
                 self._animation.stop()
+                self._animation.deleteLater()
+                self._animation = None
             if not animate:
                 self.setRevealProgress(target)
                 return

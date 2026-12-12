@@ -133,6 +133,24 @@ class SyncVendorTests(unittest.TestCase):
             self.source_file.read_bytes(),
         )
 
+    def test_unreadable_pin_cannot_be_silently_overwritten(self):
+        target = self.plugin("rizum-pt-held", vendored=b"local changes")
+        (target / self.tool.MANIFEST_NAME).write_text('{"pinned":', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.tool.default_targets(self.plugins)
+        with self.assertRaises(ValueError):
+            self.tool.sync_target(target, self.files, apply=True, delete_stale=False)
+        self.assertEqual((target / "rizum_ui" / "theme.py").read_bytes(), b"local changes")
+
+    def test_stale_files_kept_by_apply_can_be_removed_on_the_next_sync(self):
+        target = self.plugin("rizum-pt-old", manifest={"files": ["rizum_ui/old.json"]})
+        stale = target / "rizum_ui" / "old.json"
+        stale.write_bytes(b"old")
+        self.tool.sync_target(target, self.files, apply=True, delete_stale=False)
+        self.assertTrue(stale.is_file())
+        self.tool.sync_target(target, self.files, apply=True, delete_stale=True)
+        self.assertFalse(stale.exists())
+
     def test_a_dry_run_writes_nothing(self):
         target = self.plugin(
             "rizum-pt-old",

@@ -48,6 +48,13 @@ class PainterShortcutsTests(unittest.TestCase):
         index = painter_shortcuts.registered_shortcut_index(self.main, ignore=[own])
         self.assertEqual(painter_shortcuts.shortcut_conflicts("`", index), ["Something of Painter's"])
 
+    def test_alternate_keys_of_a_shortcut_are_conflicts_too(self):
+        shortcut = QtGui.QShortcut(self.main)
+        shortcut.setKeys([QtGui.QKeySequence("Ctrl+7"), QtGui.QKeySequence("Alt+7")])
+        shortcut.setObjectName("tool")
+        index = painter_shortcuts.registered_shortcut_index(self.main)
+        self.assertEqual(index["Alt+7"], ["tool"])
+
     def test_keys_compare_in_their_portable_spelling(self):
         self.action("Focus mode", "Alt+Q")
         index = painter_shortcuts.registered_shortcut_index(self.main)

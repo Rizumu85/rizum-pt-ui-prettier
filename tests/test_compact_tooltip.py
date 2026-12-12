@@ -7,7 +7,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from rizum_ui.components import install_compact_tooltip
 
@@ -60,6 +60,18 @@ class CompactTooltipMetricsTest(unittest.TestCase):
         self.app.processEvents()
 
         self.assertEqual(tooltip._label.font().pixelSize(), 14)
+
+    def test_reinstalling_does_not_leave_a_second_timer_or_stale_popup(self):
+        owner, tooltip = self.make_tooltip(9.0, 1.0)
+        self.addCleanup(owner.deleteLater)
+        tooltip.show()
+        install_compact_tooltip(owner, "Updated")
+        self.assertEqual(len(owner.findChildren(QtCore.QTimer)), 1)
+        self.assertEqual(tooltip._label.text(), "Updated")
+        install_compact_tooltip(owner, "")
+        self.assertFalse(tooltip.isVisible())
+        owner._rizum_compact_tooltip_filter._schedule_tooltip(QtCore.QPoint())
+        self.assertFalse(owner._rizum_compact_tooltip_filter._timer.isActive())
 
     def test_text_can_be_updated_without_reinstalling_the_filter(self):
         owner = QtWidgets.QPushButton()

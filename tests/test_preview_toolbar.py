@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import os
+import sys
 import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
-from preview import PREVIEW_LANGUAGES, _PREVIEW_TEXT, build_preview
+from preview import PREVIEW_LANGUAGES, _PREVIEW_TEXT, build_bridge_preview, build_lab, build_preview
 
 
 SUPPORTED_LANGUAGE_CODES = {
@@ -57,6 +58,27 @@ class PreviewToolbarTests(unittest.TestCase):
         self.assertEqual(window.property("rizumPreviewUiScale"), 1.1)
         self.assertEqual(self.app.property("rizumUiFontScale"), 1.1)
         self.assertEqual(self.app.property("rizumPreviewLanguage"), "zh_CN")
+
+    def test_pending_tree_resize_dies_with_the_reloaded_preview(self):
+        bridge = build_bridge_preview(QtWidgets)
+        bridge.show()
+        bridge.deleteLater()
+        self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        raised = []
+        with mock.patch.object(sys, "excepthook", lambda *error: raised.append(error)):
+            self.app.processEvents()
+        self.assertEqual(raised, [])
+
+    def test_progress_loop_dies_with_the_reloaded_lab(self):
+        lab = build_lab(QtWidgets)
+        loop = next(b for b in lab.findChildren(QtWidgets.QPushButton) if b.text() == "Loop")
+        loop.click()
+        lab.deleteLater()
+        self.app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        raised = []
+        with mock.patch.object(sys, "excepthook", lambda *error: raised.append(error)):
+            QtTest.QTest.qWait(1150)
+        self.assertEqual(raised, [])
 
     def test_language_selection_rebuilds_localized_tabs(self):
         self.app.setProperty("rizumPreviewLanguage", "zh_CN")
